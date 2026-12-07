@@ -5,6 +5,7 @@ import com.example.exception.BusinessException;
 import com.example.utils.PathUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.actuate.autoconfigure.endpoint.condition.ConditionalOnAvailableEndpoint;
 import org.springframework.boot.web.context.WebServerInitializedEvent;
 import org.springframework.context.ApplicationContext;
@@ -146,6 +147,7 @@ public class WebConfig implements ApplicationListener<WebServerInitializedEvent>
    * 启动通知（简版纯文本）：仅发送关键启动摘要。
    */
   @Bean
+  @ConditionalOnProperty(name = "app.startup-mail.enabled", havingValue = "true", matchIfMissing = true)
   public ApplicationRunner startupMailSender1(JavaMailSender javaMailSender, ApplicationContext ctx) {
     return args -> {
       Map<String, Object> info = buildStartupInfo(ctx);
@@ -181,6 +183,7 @@ public class WebConfig implements ApplicationListener<WebServerInitializedEvent>
    * 启动通知（详细 HTML）：使用 email-startup.html 模板展示完整启动信息。
    */
   @Bean
+  @ConditionalOnProperty(name = "app.startup-mail.enabled", havingValue = "true", matchIfMissing = true)
   public ApplicationRunner startupMailSender2(JavaMailSender javaMailSender, SpringTemplateEngine templateEngine, ApplicationContext ctx) {
     return args -> {
       Map<String, Object> info = buildStartupInfo(ctx);

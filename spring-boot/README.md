@@ -1,5 +1,17 @@
 # spring-boot 模块说明
 
+## 本地启动与邮件通知
+
+启动通知开关为 `app.startup-mail.enabled`，默认值为 `true`；未配置时保留原有行为，启动时发送两封通知邮件。设置为 `false` 时不创建两个启动邮件任务，不影响手动邮件接口。
+
+本机未配置邮件账号、Redis 无密码时，可以在打包后使用以下命令启动：
+
+```powershell
+java -jar target/spring-boot-0.0.1-SNAPSHOT.jar --app.startup-mail.enabled=false --spring.mail.username= --spring.mail.password= --management.health.mail.enabled=false --spring.redis.password=
+```
+
+以上覆盖参数仅对本次进程生效；邮件健康检查因未配置邮件服务而关闭，Redis 健康检查仍保留。默认使用 `dev` 环境，访问地址为 `https://localhost/`。需要发送邮件时，应先配置原有邮件环境变量，并移除邮件相关覆盖参数。
+
 ## DateTimeEndPoint（自定义 Actuator 端点）
 
 类：`com.example.config.DateTimeEndPoint`  
