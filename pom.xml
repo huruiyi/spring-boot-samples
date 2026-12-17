@@ -33,7 +33,8 @@
     <module>spring-boot-flowable-pro</module>
     <module>spring-boot-flowable-simple</module>
     <module>spring-boot-kafka</module>
-    <module>spring-boot-mongo</module>
+    <module>spring-boot-mongo-insecure</module>
+    <module>spring-boot-mongo-secure</module>
     <module>spring-boot-mybatis</module>
     <module>spring-boot-redis</module>
     <module>spring-boot-security</module>

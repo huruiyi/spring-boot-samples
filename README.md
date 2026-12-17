@@ -29,7 +29,8 @@ Spring Boot 技术示例项目集合，涵盖了企业级开发中常用的技�
 - [spring-boot-mybatisplus-v1](spring-boot-mybatisplus-v1/) - MyBatis-Plus 基础示例
 - [spring-boot-mybatisplus-v2](spring-boot-mybatisplus-v2/) - MyBatis-Plus 进阶示例
 - [spring-boot-mybatisplus-v3](spring-boot-mybatisplus-v3/) - MyBatis-Plus 批量操作
-- [spring-boot-mongo](spring-boot-mongo/) - MongoDB 文件上传示例
+- [spring-boot-mongo-insecure](spring-boot-mongo-insecure/) - MongoDB 文件上传示例（**XSS 演示靶场**：故意保留存储型 XSS，仅供本地安全教学，禁止对外部署，端口 8080）
+- [spring-boot-mongo-secure](spring-boot-mongo-secure/) - MongoDB 文件上传示例（**标准/安全实现**：文件头白名单校验 + 内联渲染白名单 + 响应头加固，端口 8081）
 - [spring-multi-datasource](spring-multi-datasource/) - 多数据源配置
 
 ### 消息队列
@@ -123,6 +124,25 @@ java -jar target/xxx-0.0.1.jar
 #### Redis 系列
 - **spring-boot-redis**: Redis 基础应用，包含缓存、Lua 脚本等
 - **spring-boot-data-redis-stock-lock**: Redis 分布式锁实现库存扣减
+
+#### MongoDB 文件服务（安全对照双模块）
+
+同一套功能的两个版本，用来对照"有漏洞的写法"和"标准写法"，建议本地同时启动方便对比：
+
+| 模块 | 角色 | 端口 | 数据库 | 行为 |
+| --- | --- | --- | --- | --- |
+| [spring-boot-mongo-insecure](spring-boot-mongo-insecure/) | XSS 演示靶场 | 8080 | `employees` | 信任客户端 Content-Type，任意类型都内联回显，可上传 html/svg 触发存储型 XSS |
+| [spring-boot-mongo-secure](spring-boot-mongo-secure/) | 标准实现 | 8081 | `employees_secure` | 文件头嗅探 + 类型白名单，仅图片内联，其余强制下载，加 nosniff/CSP |
+
+- 靶场复现说明见 `http://localhost:8080/xss`，页面内含 4 个漏洞点、复现步骤、**7 个 Payload（A–G，E/F/G 可动手，
+  含"黑名单必死"实验、polyglot 生成按钮、文件名 `th:text`/`th:utext` 对比页 `/xss/filename`）**，以及
+  "还有哪些同类场景"（换载体 / 元数据与渲染入口 / 同入口的非 XSS 风险）三组清单。
+- 同样的内容也写在模块 README 里：[spring-boot-mongo-insecure/README.md](spring-boot-mongo-insecure/README.md)（完整攻击面与防御对照）、
+  [spring-boot-mongo-secure/README.md](spring-boot-mongo-secure/README.md)（标准写法要点）。
+- 两个模块都绑定 `server.address=localhost`，只监听本机；靶场不要改这个配置。
+- 靶场里保留的 `FileTypeValidator` / `FileTypeNotAllowedException` / `FileTypeValidatorTest` 来自标准实现，**未被靶场的 FileController 引用**，仅作对照；不需要可以直接删。
+- 写接口已按 HTTP 语义调整：`POST /api/v1/employee`、`POST /api/v2/employee`、`POST /article/add`（标准实现模块）。
+- 会话只走 Cookie（`server.servlet.session.tracking-modes=cookie`），否则首次上传后的 302 地址会被拼上 `;jsessionid`，跟过去渲染 500。
 
 ### 安全认证模块
 

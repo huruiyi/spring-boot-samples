@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <title>存储型 XSS 演示靶场说明</title>
+  <link rel="icon" th:href="@{/favicon.ico}">
+  <link rel="stylesheet" th:href="@{/bootstrap/css/bootstrap.css}"/>
+  <style>
+    body { padding: 20px 0 60px; }
+    pre {
+      background: #f6f8fa;
+      border: 1px solid #e1e4e8;
+      border-radius: 4px;
+      padding: 10px 12px;
+      font-size: 13px;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .warn {
+      border: 1px solid #d9534f;
+      background: #fdf2f2;
+      color: #a94442;
+      padding: 12px 14px;
+      border-radius: 4px;
+      margin-bottom: 18px;
+    }
+    .tag { font-family: monospace; background: #eef; padding: 1px 5px; border-radius: 3px; }
+    .scenario td { font-size: 13px; vertical-align: top; }
+    .scenario code { font-size: 12px; word-break: break-all; }
+    h4 { margin-top: 26px; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+
+  <div class="warn">
+    <strong>⚠ 这是一个故意留洞的靶场</strong>，不是可参考的实现。<br/>
+    本页面只用于说明"上传 + 内联回显"如何构成完整的存储型 XSS 链路。请只在本机
+    （<span class="tag">server.address=localhost</span>）运行，不要暴露到公网或共享环境。
+    安全实现请看同仓库的 <span class="tag">spring-boot-mongo-secure</span> 模块。
+  </div>
+
+  <h3>一、漏洞链路</h3>
+  <table class="table table-bordered table-condensed">
+    <thead>
+    <tr><th>#</th><th>位置</th><th>问题代码</th><th>后果</th></tr>
+    </thead>
+    <tbody>
+    <tr>
+      <td>1</td>
+      <td><span class="tag">FileController.handleFileUpload()</span></td>
+      <td><span class="tag">new File(name, file.getContentType(), ...)</span></td>
+      <td>contentType 完全由客户端声明，不做文件头校验，上传 .html 就记成 <span class="tag">text/html</span></td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td><span class="tag">FileController.serveFileOnline()</span></td>
+      <td><span class="tag">.header(CONTENT_TYPE, file.getContentType())</span></td>
+      <td>把客户端声明的类型原样回显，且没有 <span class="tag">attachment</span>，浏览器按内联渲染 → 脚本在站点域下执行</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td><span class="tag">FileController.serveFile()</span></td>
+      <td><span class="tag">"fileName=" + new String(name.getBytes("utf-8"), "ISO-8859-1")</span></td>
+      <td>文件名未过滤 <span class="tag">\r\n</span> 可注入响应头；中文文件名必然乱码</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td>类级 <span class="tag">@CrossOrigin(origins = "*")</span></td>
+      <td>—</td>
+      <td>任意站点都能跨域调用上传、删除接口，可配合钓鱼页面批量投递 payload</td>
+    </tr>
+    </tbody>
+  </table>
+
+  <h3>二、复现步骤</h3>
+  <ol>
+    <li>把下面任一 Payload 存成本地文件，例如 <span class="tag">xss.html</span>。</li>
+    <li>回到首页用 Upload 按钮上传该文件（本模块不做任何类型校验，一定能上传成功）。</li>
+    <li>在列表里点该行的"在线预览"，浏览器访问 <span class="tag">/view/{id}</span>。</li>
+    <li>脚本即刻执行 —— 说明恶意内容已经"存"进库、并且能在站点同源下运行。</li>
+    <li>刷新首页、换个浏览器、甚至重启应用后再打开链接，脚本依然会执行（这就是"存储型"）。</li>
+  </ol>
+
+  <h4>Payload A：最小验证</h4>
+<pre>&lt;html&gt;&lt;body&gt;
+&lt;h3&gt;XSS demo&lt;/h3&gt;
+&lt;script&gt;alert('XSS: ' + document.domain);&lt;/script&gt;
+&lt;/body&gt;&lt;/html&gt;</pre>
+
+  <h4>Payload B：读取当前站点 Cookie（演示凭证暴露面）</h4>
+<pre>&lt;html&gt;&lt;body&gt;
+&lt;h3&gt;Cookie: &lt;span id="c"&gt;&lt;/span&gt;&lt;/h3&gt;
+&lt;script&gt;document.getElementById('c').textContent = document.cookie || '(empty)';&lt;/script&gt;
+&lt;/body&gt;&lt;/html&gt;</pre>
+
+  <h4>Payload C：SVG 同样能执行（说明"只挡 .html"不够）</h4>
+<pre>&lt;svg xmlns="http://www.w3.org/2000/svg" onload="alert('XSS in SVG')"&gt;
+  &lt;text y="20"&gt;svg payload&lt;/text&gt;
+&lt;/svg&gt;</pre>
+
+  <h4>Payload D：文件名注入（验证漏洞点 3）</h4>
+<pre>文件名：a"&amp;#13;&amp;#10;Set-Cookie: injected=1;.txt
+下载时观察响应头：Content-Disposition 被换行截断，后面跟出一条伪造的响应头。</pre>
+
+  <h3>三、为什么能打通</h3>
+  <ul>
+    <li>浏览器只认响应里的 <span class="tag">Content-Type</span> 和 <span class="tag">Content-Disposition</span>，不认文件名后缀；</li>
+    <li>内容与主站同源，所以能读到本站 Cookie、能以已登录用户身份发请求；</li>
+    <li>"先信任再渲染"两个失误叠加：单独任何一处都不致命，串起来就是完整利用链。</li>
+  </ul>
+
+  <h3>四、防御对照（spring-boot-mongo-secure 的做法）</h3>
+  <table class="table table-bordered table-condensed">
+    <thead>
+    <tr><th>环节</th><th>本靶场</th><th>标准实现</th></tr>
+    </thead>
+    <tbody>
+    <tr>
+      <td>上传类型判定</td>
+      <td>信任客户端 Content-Type</td>
+      <td>按文件头 magic number 嗅探，白名单外一律拒绝，并用真实类型覆盖声明值</td>
+    </tr>
+    <tr>
+      <td>在线预览</td>
+      <td>任意类型都内联渲染</td>
+      <td>仅 png/jpeg/gif 允许 inline，其余强制 <span class="tag">attachment</span> + <span class="tag">application/octet-stream</span></td>
+    </tr>
+    <tr>
+      <td>响应头加固</td>
+      <td>无</td>
+      <td><span class="tag">X-Content-Type-Options: nosniff</span>、<span class="tag">Content-Security-Policy: default-src 'none'; sandbox</span></td>
+    </tr>
+    <tr>
+      <td>文件名处理</td>
+      <td>手工编码，可 CRLF 注入</td>
+      <td>去路径分隔符与控制字符 + RFC 5987 编码</td>
+    </tr>
+    <tr>
+      <td>跨域</td>
+      <td><span class="tag">origins = "*"</span>，任意站点可跨域上传/删除</td>
+      <td>不声明 <span class="tag">@CrossOrigin</span>（同源页面用不到），如需对外提供则显式列白名单来源</td>
+    </tr>
+    </tbody>
+  </table>
+
+  <h3>五、还有哪些同类场景</h3>
+  <p>
+    上面四个 Payload 覆盖的是"<b>存储型 + 载体伪造 + 响应头注入</b>"这一条链。真实世界里同一个上传入口还有下面这些面，
+    按"离这个文件服务由近到远"分三组；最后一列写的是 <span class="tag">spring-boot-mongo-secure</span> 当前实现的态度。
+  </p>
+
+  <h4>5.1 同一个上传入口，换载体</h4>
+  <table class="table table-bordered table-condensed scenario">
+    <thead>
+    <tr><th style="width: 18%">场景</th><th>原理</th><th style="width: 28%">新版当前能否拦住</th></tr>
+    </thead>
+    <tbody>
+    <tr>
+      <td><b>mXSS</b><br/>变异型 XSS</td>
+      <td>payload 藏在注释、非法嵌套里，浏览器重新序列化 DOM 后"长"出可执行节点，专门绕过字符串黑名单和旧版 DOMPurify。
+        经典样本：<code>&lt;svg&gt;&lt;/p&gt;&lt;style&gt;&lt;a id="&lt;/style&gt;&lt;img src=1 onerror=alert(1)&gt;"&gt;</code></td>
+      <td>它本身是 html，会被类型白名单拒掉；但只要下游做"过滤后 innerHTML"就还有戏 —— 这类风险在校验之后，不在上传口</td>
+    </tr>
+    <tr>
+      <td><b>Polyglot 文件</b></td>
+      <td>文件头是合法图片（如 GIF89a），后半段是 HTML。文件头嗅探通过，浏览器在特定类型/嗅探策略下按 HTML 解析</td>
+      <td>文件头白名单挡不住双重身份文件；真正救场的是 <span class="tag">nosniff</span> + 强制 <span class="tag">attachment</span></td>
+    </tr>
+    <tr>
+      <td><b>SVG 的其它触发点</b></td>
+      <td>Payload C 只用了 <code>onload</code>，还有 <code>&lt;svg&gt;&lt;script&gt;</code>、
+        <code>&lt;use href="data:..."&gt;</code>、<code>&lt;image href="javascript:..."&gt;</code>、SMIL <code>&lt;animate onbegin&gt;</code></td>
+      <td>被拒（svg 按内容嗅探成 text/html，不在白名单）</td>
+    </tr>
+    <tr>
+      <td><b>HTML 的非 script 入口</b></td>
+      <td><code>&lt;iframe srcdoc&gt;</code>、<code>&lt;meta http-equiv="refresh"&gt;</code>、<code>&lt;object data&gt;</code>、
+        <code>&lt;embed src="data:text/html;base64,..."&gt;</code> —— 用来绕过"只查 script 关键字"的过滤器</td>
+      <td>同上，靠类型白名单整体拒收</td>
+    </tr>
+    <tr>
+      <td><b>PDF 内嵌动作</b></td>
+      <td>合法 PDF 能通过白名单：内嵌 JS/自动动作、外部链接、表单提交。浏览器内建查看器基本不执行 PDF JS，
+        桌面阅读器会；PDF.js 自身也出过 XSS（如 CVE-2024-4367）</td>
+      <td>能上传。风险转移到"谁打开它"和"用什么打开"，属于下游处置</td>
+    </tr>
+    <tr>
+      <td><b>元数据载体</b><br/>EXIF / XMP</td>
+      <td>图片本身合法，Comment/XMP 字段里塞 HTML，下游 CMS、图床、邮件网关提取元数据再渲染时触发</td>
+      <td>能上传。同样属于下游 XSS，不是上传口能解决的</td>
+    </tr>
+    <tr>
+      <td><b>上传目录即 webroot</b></td>
+      <td>文件不经过控制器，直接落盘到静态目录后按 URL 访问，<code>.html</code> 天然同源执行，完全绕过 Content-Disposition</td>
+      <td>本示例走 Mongo + 控制器，没有这个面；换成磁盘存储就是必踩点</td>
+    </tr>
+    </tbody>
+  </table>
+
+  <h4>5.2 入口在"元数据 / 页面渲染"，不在文件内容</h4>
+  <table class="table table-bordered table-condensed scenario">
+    <thead>
+    <tr><th style="width: 18%">场景</th><th>原理</th><th style="width: 28%">本靶场现状</th></tr>
+    </thead>
+    <tbody>
+    <tr>
+      <td><b>文件名反射/存储型 XSS</b></td>
+      <td>文件名传 <code>"&gt;&lt;img src=x onerror=alert(1)&gt;.png</code>，上游用 <span class="tag">th:utext</span>
+        或前端 <code>innerHTML</code> 拼文件名就炸</td>
+      <td>安全 —— 列表用的是 <span class="tag">th:text</span>（自动转义）。是"模板转义救了它"，不是设计对了</td>
+    </tr>
+    <tr>
+      <td><b>文件名 CRLF → 响应头注入</b></td>
+      <td>就是本页的 Payload D；再往上可以做响应拆分、伪造 <span class="tag">Set-Cookie</span>、缓存投毒</td>
+      <td>靶场可复现；新版用控制字符过滤 + RFC 5987 编码已修</td>
+    </tr>
+    <tr>
+      <td><b>上传返回的 URL 被拼进页面</b></td>
+      <td><span class="tag">/upload</span> 返回 <code>//host:port/view/{id}</code>，若 host 取自
+        <span class="tag">Host</span> / <span class="tag">X-Forwarded-Host</span>，就能注入 <code>"&gt;&lt;script&gt;</code></td>
+      <td>当前 host 来自配置，不可控；一旦改成回显 Host 头就是新洞</td>
+    </tr>
+    <tr>
+      <td><b>DOM 型 XSS（前端）</b></td>
+      <td><code>file.name</code> 直接进 <code>innerHTML</code>、<code>location.hash</code> 驱动渲染、
+        <span class="tag">postMessage</span> 不校验来源、<code>createObjectURL</code> 后跳 <code>javascript:</code></td>
+      <td>前端只有 fileinput 插件，面很小；换成会回显文件名的上传组件就很常见</td>
+    </tr>
+    <tr>
+      <td><b>Blind XSS</b></td>
+      <td>payload 不在用户端触发，而在后台审核页、日志查看器、运维预览里触发 —— 文件服务最贴近现实的一类危害</td>
+      <td>靶场没有后台页；需要时可以加一个"管理员预览"页面来模拟</td>
+    </tr>
+    <tr>
+      <td><b>下游 / 二次渲染</b></td>
+      <td>文件被转发到 IM、邮件、工单系统，对方用预览服务内联渲染 HTML</td>
+      <td>超出本示例范围，但真实事故里占大头</td>
+    </tr>
+    </tbody>
+  </table>
+
+  <h4>5.3 同一入口、但不是 XSS</h4>
+  <ul>
+    <li><b>CSRF / 越权</b>：本靶场 <span class="tag">@CrossOrigin("*")</span> + DELETE 无鉴权，任意站点都能删文件；
+      XSS 拿到同源权限后再打 CSRF，就是一条完整利用链。</li>
+    <li><b>SSRF</b>：一旦支持"从 URL 导入文件"，就能用内网地址探活、用 gopher/file 协议打内网服务。</li>
+    <li><b>XXE</b>：上传 SVG/XML 且服务端真去解析 XML 时触发。</li>
+    <li><b>Zip Slip / zip bomb</b>：上传压缩包后自动解压，条目名带 <code>../</code> 或有超大解压比。</li>
+    <li><b>路径穿越</b>：文件名 <code>../../webapps/ROOT/x.jsp</code>，落到容器目录直接拿到 webshell。</li>
+    <li><b>下载即执行</b>：<code>.hta</code>、<code>.js</code>、<code>.lnk</code> 投递给 Windows 用户，这属于钓鱼而非 XSS。</li>
+  </ul>
+
+  <h3>六、Payload E：黑名单必死（含 mXSS 说明）</h3>
+  <p>
+    很多项目的真实写法是"把内容丢进黑名单 replace 一遍，再 <code>innerHTML</code> 渲染"。下面就是这个流程的复刻：
+    过滤规则只有 5 个 token、单次替换、区分大小写 —— 已经比大部分手写过滤器"严"了。
+  </p>
+
+  <textarea id="e-input" rows="3" style="width: 100%; font-family: monospace; font-size: 13px;"></textarea>
+  <div style="margin: 8px 0;">
+    <button class="btn btn-default btn-sm" type="button" onclick="eLoad('case')">载入 E1：大小写混淆</button>
+    <button class="btn btn-default btn-sm" type="button" onclick="eLoad('regen')">载入 E2：关键字再生成</button>
+    <button class="btn btn-warning btn-sm" type="button" onclick="eRun()">过滤并渲染 &darr;</button>
+  </div>
+
+  <p style="margin-bottom: 4px;">过滤后的字符串：</p>
+  <pre id="e-out">（点上面按钮）</pre>
+
+  <p style="margin-bottom: 4px;">渲染区（<code>innerHTML</code>）：</p>
+  <div id="e-render" style="border: 1px dashed #ccc; border-radius: 4px; min-height: 48px; padding: 8px;"></div>
+
+  <textarea id="p-case" hidden>&lt;img src=x OnErRoR=alert('E1: 大小写混淆')&gt;</textarea>
+  <textarea id="p-regen" hidden>&lt;img src=x ononerrorerror=alert('E2: 关键字再生成')&gt;</textarea>
+
+  <ul>
+    <li><b>E1 大小写</b>：HTML 属性名不区分大小写，字符串黑名单区分 —— 一条 <code>OnErRoR</code> 就绕过。</li>
+    <li><b>E2 再生成</b>：<code>ononerrorerror</code> 里删掉一次 <code>onerror</code>，剩下的 <code>on</code> + <code>error</code>
+      正好拼回 <code>onerror</code>。单次替换会"生成"新的关键字，过滤后比过滤前更危险。</li>
+  </ul>
+
+  <p>
+    这两条已经说明字符黑名单必然失败：HTML 解析器接受的合法写法是无穷的（大小写、空白、换行、实体编码、重复拼接），
+    而黑名单只能穷举已知形态。真正被称为 <b>mXSS（变异型 XSS）</b> 的是更隐蔽的一类：攻击目标是
+    <b>DOM 白名单消毒器</b>（DOMPurify 那一类）——消毒时看到的 DOM 和浏览器最终解析出的 DOM 不是同一棵树，
+    序列化再解析会让节点"重组"成可执行结构。它的具体样本依赖浏览器版本，这里不内嵌运行，记住结论即可：
+    <b>凡是"过滤字符串"的思路都锁不住解析器</b>。
+  </p>
+  <p>
+    正确做法：需要富文本就用维护中的白名单消毒库（DOMPurify 最新版），能不用 <code>innerHTML</code> 就不用；
+    展示纯文本一律 <code>textContent</code> / <code>th:text</code>。
+  </p>
+
+  <h3>七、Payload F：GIF+HTML polyglot —— magic number 的边界</h3>
+  <p>
+    下面这个按钮会在本地生成一个"前 35 字节是合法 1×1 GIF、后面直接接一段 HTML"的文件。
+    它同时是"能通过文件头校验的图片"和"能执行的网页"。
+  </p>
+  <p>
+    <button class="btn btn-primary btn-sm" type="button" onclick="dlPolyglot()">生成并下载 polyglot.gif</button>
+  </p>
+
+  <p>把同一个文件按不同方式上传，结果如下：</p>
+  <table class="table table-bordered table-condensed scenario">
+    <thead>
+    <tr><th style="width: 22%">上传时声明的类型</th><th>本靶场（信任声明）</th><th>spring-boot-mongo-secure（嗅探 + nosniff）</th></tr>
+    </thead>
+    <tbody>
+    <tr>
+      <td><span class="tag">image/gif</span></td>
+      <td>落库 <span class="tag">image/gif</span> → 浏览器按图片渲染，HTML 段被忽略，<b>不执行</b></td>
+      <td>嗅探为 <span class="tag">image/gif</span>，白名单放行；inline + nosniff → 仍按图片渲染，<b>不执行</b></td>
+    </tr>
+    <tr>
+      <td><span class="tag">text/html</span></td>
+      <td>信任声明，落库 <span class="tag">text/html</span> → <b>按 HTML 执行，弹窗</b></td>
+      <td>嗅探结果 <span class="tag">image/gif</span> 覆盖声明 → 仍按图片处理，<b>不执行</b></td>
+    </tr>
+    </tbody>
+  </table>
+
+  <p>
+    结论：<b>"文件是不是图片"和"它会不会执行"是两件事</b>。文件头嗅探只回答"收不收"，
+    "会不会执行"由 <span class="tag">Content-Type</span> + <span class="tag">nosniff</span> +
+    <span class="tag">Content-Disposition</span> 决定。所以只要哪天把 <span class="tag">image/svg+xml</span>
+    加进内联白名单、或者去掉 nosniff，今天打得动不了的文件明天就能打。
+  </p>
+
+  <h3>八、Payload G：文件名 —— th:text 与 th:utext 一线之差</h3>
+  <p>
+    同一个文件名，一边用 <code>th:text</code>（默认转义），一边用 <code>th:utext</code>（原样输出）。
+    Windows 文件名不允许 <code>&lt; &gt; "</code>，所以这里用"反射"版本演示存储型的同一个 bug：
+    真实系统里是把上传的文件名落库，再在列表页、导出、后台详情页渲染。
+  </p>
+  <p>
+    <a class="btn btn-default btn-sm" th:href="@{/xss/filename}">打开对比页 /xss/filename &rarr;</a>
+  </p>
+  <p>
+    正确做法：模板只用 <code>th:text</code>；前端拼字符串用 <code>textContent</code> 或 <code>createElement</code>；
+    文件名落库前做字符白名单（如只允许 <code>[A-Za-z0-9._-]</code>）。
+  </p>
+
+  <p style="margin-top: 24px;">
+    <a class="btn btn-default" th:href="@{/}">&larr; 返回文件列表</a>
+  </p>
+</div>
+
+<script>
+  // ===== Payload E：一个"看起来很严"的手写黑名单 =====
+  // 注意 token 用 '<'+'script' 拼接，避免在页面源码里出现真正的结束标签把脚本截断
+  var BLACKLIST = ['<' + 'script', '</' + 'script', 'onerror', 'onload', 'onclick', 'javascript:'];
+
+  function blacklistFilter(html) {
+    var out = html;
+    for (var i = 0; i < BLACKLIST.length; i++) {
+      out = out.split(BLACKLIST[i]).join('');  // 单次替换、区分大小写
+    }
+    return out;
+  }
+
+  function eLoad(kind) {
+    document.getElementById('e-input').value = document.getElementById('p-' + kind).value;
+  }
+
+  function eRun() {
+    var filtered = blacklistFilter(document.getElementById('e-input').value);
+    document.getElementById('e-out').textContent = filtered;
+    document.getElementById('e-render').innerHTML = filtered;
+  }
+
+  // ===== Payload F：在本地生成 GIF89a + HTML 的 polyglot =====
+  function dlPolyglot() {
+    var b64 = 'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='; // 1x1 透明 GIF，35 字节
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    var tail = '<html><body><h3>polyglot<\/h3>'
+        + '<script>alert("F: polyglot 以 HTML 身份执行")<\/script>'
+        + '<\/body><\/html>';
+    var blob = new Blob([bytes, tail], {type: 'application/octet-stream'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'polyglot.gif';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+</script>
+
+</body>
+</html>

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <title>MongoDB File Server</title>
+  <link rel="icon" th:href="@{/favicon.ico}">
+
+  <script th:src="@{/js/jquery-3.4.1.min.js}"></script>
+  <link rel="stylesheet" th:href="@{/css/font-awesome.min.css}">
+  <link rel="stylesheet" th:href="@{/css/font-awesome.css}"/>
+
+  <link rel="stylesheet" th:href="@{/bootstrap/css/bootstrap.css}"/>
+  <link rel="stylesheet" th:href="@{/bootstrap/css/bootstrap-theme.css}"/>
+  <script th:src="@{/bootstrap/js/bootstrap.js}"></script>
+
+
+  <link rel="stylesheet" th:href="@{/fileinput/css/fileinput.css}"/>
+  <script th:src="@{/fileinput/js/fileinput.js}"></script>
+  <!-- 语言包：只保留中文（zh / zh-TW）；英文是插件内置默认，无需文件 -->
+  <script th:src="@{/fileinput/js/locales/zh.js}"></script>
+  <!--https://plugins.krajee.com/file-basic-usage-demo-->
+  <script>
+    $(document).ready(function () {
+      $(".file-input").fileinput({
+        language: "zh",
+        dropZoneEnabled: false,
+        showUpload: false, //不显示上传按钮
+        showPreview: false, //不显示预览按钮
+        showRemove: false //不显示删除按钮
+      });
+    })
+
+    function deleteImg(obj) {
+      $.ajax({
+        url: "/" + obj.id,
+        type: 'delete',
+        success: function (result) {
+          // 删除成功时,取出页面的该行元素
+          const parentNode = obj.parentNode;
+          const grandNode = parentNode.parentNode;
+          grandNode.removeChild(parentNode);
+          console.log("删除成功!");
+        },
+        error: function () {
+          console.log("删除失败!");
+        }
+      });
+
+    }
+  </script>
+  <style>
+    .file-input {
+      margin-right: 20px;
+    }
+
+    .hint {
+      border: 1px solid #bce8f1;
+      background: #d9edf7;
+      color: #31708f;
+      padding: 10px 14px;
+      margin: 12px 0;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="hint">
+    <strong>标准实现</strong>：上传时按文件头校验真实类型（png/jpeg/gif/pdf/txt 白名单），
+    只有图片允许在线内联渲染，其余一律按附件下载并加 nosniff / CSP。
+    想对照漏洞版本请运行 <b>spring-boot-mongo-insecure</b>（localhost:8080 的 XSS 靶场）。
+    <br/>
+    可以试着上传一个 <code>.html</code> 文件：这里会被直接拒绝。
+  </div>
+</div>
+
+
+<div class="container">
+  <form action="/" enctype="multipart/form-data" method="POST">
+    <table style="margin: 10px auto;">
+      <tr>
+        <td style="text-align: left">
+          <input class="file-input" name="file" type="file"/>
+        </td>
+        <td>
+          <input class="btn btn-primary" type="submit" value="Upload"/>
+        </td>
+      </tr>
+    </table>
+  </form>
+</div>
+
+<div>
+  <table class="table table-responsive table-bordered">
+    <thead>
+    <tr style="text-align: center">
+      <td>名称</td>
+      <td>编号</td>
+      <td>文件类型</td>
+      <td>文件大小</td>
+      <td>上传日期</td>
+      <td>md5</td>
+      <td>预览</td>
+      <td>操作</td>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:if="${files == null or files.isEmpty()}">
+      <td colspan="8">没有文件信息！！</td>
+    </tr>
+    <tr style="text-align: center" th:each="file : ${files}">
+      <td><a th:href="'files/'+${file.id}" th:text="${file.name}"/></td>
+      <td th:text="${file.id}"></td>
+      <td th:text="${file.contentType}"></td>
+      <td th:text="${file.size}"></td>
+      <td th:text="${file.uploadDate}"></td>
+      <td th:text="${file.md5}"></td>
+      <td><a th:href="'/view/'+${file.id}" target="_blank">预览</a></td>
+      <td onclick="deleteImg(this)" style="text-align:center;" th:id="${file.id}"><i class="fa fa-trash-o"></i>
+      </td>
+    </tr>
+    </tbody>
+  </table>
+</div>
+
+<div data-th-fragment="footer" style="text-align: center">
+  Powered by <a href="https://fairy.vip">fairy.vip</a>
+</div>
+</body>
+</html>

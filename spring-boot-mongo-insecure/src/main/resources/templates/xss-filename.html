@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <title>Payload G：文件名渲染 —— th:text 与 th:utext</title>
+  <link rel="icon" th:href="@{/favicon.ico}">
+  <link rel="stylesheet" th:href="@{/bootstrap/css/bootstrap.css}"/>
+  <style>
+    body { padding: 20px 0 60px; }
+    .warn {
+      border: 1px solid #d9534f;
+      background: #fdf2f2;
+      color: #a94442;
+      padding: 12px 14px;
+      border-radius: 4px;
+      margin-bottom: 18px;
+    }
+    .panel {
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      padding: 12px 14px;
+      min-height: 70px;
+      margin-bottom: 16px;
+    }
+    .panel.safe { border-color: #5cb85c; background: #f4fbf4; }
+    .panel.bad { border-color: #d9534f; background: #fdf6f6; }
+    code { word-break: break-all; }
+    .preset { margin: 4px 8px 4px 0; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+
+  <div class="warn">
+    <strong>⚠ 本页故意保留一个 th:utext</strong>，用于演示"文件名未转义"会怎样。
+    仅限本机靶场使用，不要照抄到任何真实页面。
+  </div>
+
+  <h3>Payload G：文件名存储型 XSS</h3>
+  <p>
+    同一个文件名，左边用 <code>th:text</code>（默认转义），右边用 <code>th:utext</code>（原样输出）。
+    只差一个字母 <code>u</code>，一边是纯文本、一边是执行。
+  </p>
+
+  <form class="form-inline" method="get" th:action="@{/xss/filename}" style="margin-bottom: 12px;">
+    <input class="form-control" type="text" name="name" th:value="${name}" style="width: 480px;"/>
+    <button class="btn btn-primary" type="submit">渲染</button>
+  </form>
+
+  <p>
+    快速填入：
+    <button class="btn btn-default btn-xs preset" type="button"
+            onclick="document.querySelector('input[name=name]').value='<img src=x onerror=alert(\'G: th:utext\')>'; document.forms[0].submit();">
+      事件属性 &lt;img onerror&gt;
+    </button>
+    <button class="btn btn-default btn-xs preset" type="button"
+            onclick="document.querySelector('input[name=name]').value='\&quot;><svg onload=alert(\'G: svg\')>.png'; document.forms[0].submit();">
+      属性逃逸 &quot;&gt;&lt;svg onload&gt;
+    </button>
+    <button class="btn btn-default btn-xs preset" type="button"
+            onclick="document.querySelector('input[name=name]').value='66-desktop-screen.png'; document.forms[0].submit();">
+      正常文件名
+    </button>
+  </p>
+
+  <h4>① th:text —— 自动转义（安全）</h4>
+  <div class="panel safe">
+    <span th:text="${name}"></span>
+  </div>
+  <p class="text-muted">页面上看到的是文件名的"字面值"，尖括号被转成 <code>&amp;lt; &amp;gt;</code>。</p>
+
+  <h4>② th:utext —— 原样输出（危险）</h4>
+  <div class="panel bad">
+    <span th:utext="${name}"></span>
+  </div>
+  <p class="text-muted">同一份数据，这里被当成 HTML 解析：<code>onerror</code> / <code>onload</code> 会执行。</p>
+
+  <h4>为什么归到"文件名"这一类</h4>
+  <ul>
+    <li>浏览器上传时文件名由客户端提供（multipart 的 <code>filename=</code> 参数），完全可以伪造；</li>
+    <li>Windows 文件名不允许 <code>&lt; &gt; "</code>，所以本机演示只能走"反射"版；真实系统里把文件名落库后，
+      在任何列表、导出、后台详情页渲染，就是同一个存储型路径；</li>
+    <li>服务端只做了"去路径符号"却忘了转义，或者前端把文件名拼进 <code>innerHTML</code>，效果完全等价。</li>
+  </ul>
+
+  <h4>正确做法</h4>
+  <ul>
+    <li>模板一律用 <code>th:text</code>；确实要渲染 HTML 时，只对"自己生成的、结构固定的片段"用 <code>utext</code>；</li>
+    <li>前端拼字符串改 <code>textContent</code> 或 <code>createElement</code>，不要 <code>innerHTML</code>；</li>
+    <li>文件名落库前做长度/字符白名单（如只允许 <code>[A-Za-z0-9._-]</code>），展示时再按需还原。</li>
+  </ul>
+
+  <p style="margin-top: 24px;">
+    <a class="btn btn-default" th:href="@{/xss}">&larr; 返回靶场说明</a>
+    <a class="btn btn-default" th:href="@{/}">文件列表</a>
+  </p>
+</div>
+
+</body>
+</html>
