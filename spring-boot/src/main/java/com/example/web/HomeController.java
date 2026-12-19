@@ -28,8 +28,8 @@ public class HomeController {
   @GetMapping("/")
   public ModelAndView index() {
     ModelAndView mav = new ModelAndView("index");
-    mav.addObject("controllerCount", 15);
-    mav.addObject("endpointCount", 59);
+    mav.addObject("controllerCount", 16);
+    mav.addObject("endpointCount", 68);
     mav.addObject("port", port);
     String activeProfiles = String.join(", ", environment.getActiveProfiles());
     mav.addObject("activeProfile", activeProfiles.isEmpty() ? "default" : activeProfiles);

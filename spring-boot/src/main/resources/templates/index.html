@@ -788,6 +788,10 @@
     {group: "UrlShortenerController", method: "GET", path: "/rest/url/{code}", title: "2.查询短链接(不跳转)", params: [{name: "code", value: ""}]},
     {group: "UrlShortenerController", method: "GET", path: "/s/{code}", title: "3.访问短链接(302跳转)", params: [{name: "code", value: ""}]},
 
+    {group: "GracefulShutdown", method: "GET", path: "/graceful/config", title: "查看停机配置"},
+    {group: "GracefulShutdown", method: "GET", path: "/graceful/ping", title: "即时探活"},
+    {group: "GracefulShutdown", method: "GET", path: "/graceful/slow", title: "慢请求（默认 8 秒）", params: [{name: "seconds", value: "8"}]},
+
     {group: "Actuator", method: "GET", path: "/actuator", title: "端点列表"},
     {group: "Actuator", method: "GET", path: "/actuator/health", title: "健康检查"},
     {group: "Actuator", method: "GET", path: "/actuator/info", title: "应用信息"},
